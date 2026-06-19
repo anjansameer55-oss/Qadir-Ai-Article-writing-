@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>AI Article Writer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#fff; --bg2:#f5f6f8; --text:#1a1a1a; --text2:#666;
+    --border:#e0e0e0; --accent:#4f7cff; --accent2:#3a63d6;
+    --sidebar:#f0f1f5; --bubble-user:#4f7cff; --bubble-ai:#f0f1f5;
+    --danger:#e54848;
+  }
+  [data-theme="dark"]{
+    --bg:#1b1c1f; --bg2:#202124; --text:#e8e8e8; --text2:#9aa0a6;
+    --border:#33343a; --accent:#8ab4f8; --accent2:#669df6;
+    --sidebar:#202124; --bubble-user:#3a5fcd; --bubble-ai:#2a2b2f;
+    --danger:#f28b82;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;
+    background:var(--bg); color:var(--text);
+    display:flex; height:100vh; overflow:hidden;
+  }
+  /* SIDEBAR */
+  #sidebar{
+    width:280px; min-width:280px; background:var(--sidebar);
+    border-right:1px solid var(--border); display:flex; flex-direction:column;
+    transition:transform .25s ease; z-index:50;
+  }
+  #sidebar .side-header{
+    padding:14px; display:flex; gap:8px; border-bottom:1px solid var(--border);
+  }
+  #newChatBtn{
+    flex:1; background:var(--accent); color:#fff; border:none; border-radius:8px;
+    padding:10px; font-size:14px; cursor:pointer; font-weight:600;
+  }
+  #newChatBtn:hover{background:var(--accent2);}
+  #chatList{flex:1; overflow-y:auto; padding:8px;}
+  .chat-item{
+    display:flex; align-items:center; gap:6px; padding:10px 10px; border-radius:8px;
+    cursor:pointer; margin-bottom:4px; font-size:14px; color:var(--text);
+  }
+  .chat-item:hover, .chat-item.active{background:var(--bg2);}
+  .chat-item span.title{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .chat-item .icon-btn{opacity:.6; padding:4px; border-radius:4px; background:none; border:none; color:var(--text); cursor:pointer; font-size:13px;}
+  .chat-item .icon-btn:hover{opacity:1; background:var(--border);}
+  #sidebarFooter{padding:10px; border-top:1px solid var(--border); display:flex; gap:8px;}
+  .footer-btn{
+    flex:1; background:none; border:1px solid var(--border); color:var(--text);
+    padding:9px; border-radius:8px; cursor:pointer; font-size:13px;
+  }
+  .footer-btn:hover{background:var(--bg2);}
+
+  /* MAIN */
+  #main{flex:1; display:flex; flex-direction:column; min-width:0; height:100vh;}
+  #topbar{
+    display:flex; align-items:center; gap:10px; padding:10px 14px;
+    border-bottom:1px solid var(--border); background:var(--bg);
+  }
+  #hamburger{
+    display:none; background:none; border:none; font-size:22px; color:var(--text); cursor:pointer;
+  }
+  #chatTitle{font-weight:600; font-size:15px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .top-btn{
+    background:none; border:1px solid var(--border); color:var(--text);
+    padding:7px 10px; border-radius:8px; cursor:pointer; font-size:13px; white-space:nowrap;
+  }
+  .top-btn:hover{background:var(--bg2);}
+
+  #messages{
+    flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:16px;
+  }
+  .msg-row{display:flex; gap:10px; max-width:900px; width:100%; margin:0 auto;}
+  .msg-row.user{justify-content:flex-end;}
+  .bubble{
+    padding:12px 16px; border-radius:14px; max-width:80%; line-height:1.55; font-size:15px;
+    word-wrap:break-word; overflow-wrap:break-word;
+  }
+  .msg-row.user .bubble{background:var(--bubble-user); color:#fff; border-bottom-right-radius:4px;}
+  .msg-row.ai .bubble{background:var(--bubble-ai); color:var(--text); border-bottom-left-radius:4px;}
+  .bubble pre{
+    background:rgba(0,0,0,0.35); padding:10px; border-radius:8px; overflow-x:auto; margin:8px 0;
+  }
+  .bubble code{font-family:Consolas,Monaco,monospace; font-size:13px;}
+  .bubble h1,.bubble h2,.bubble h3{margin:10px 0 6px;}
+  .bubble p{margin:6px 0;}
+  .bubble ul,.bubble ol{margin:6px 0 6px 20px;}
+  .bubble table{border-collapse:collapse; margin:8px 0;}
+  .bubble th,.bubble td{border:1px solid var(--border); padding:6px 10px;}
+  .msg-actions{display:flex; gap:6px; margin-top:6px;}
+  .msg-actions button{
+    background:none; border:1px solid var(--border); color:var(--text2);
+    font-size:11px; padding:3px 8px; border-radius:6px; cursor:pointer;
+  }
+  .msg-actions button:hover{background:var(--bg2); color:var(--text);}
+
+  #emptyState{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    color:var(--text2); text-align:center; padding:20px;
+  }
+  #emptyState h2{margin-bottom:8px; color:var(--text);}
+
+  #inputArea{
+    border-top:1px solid var(--border); padding:12px 14px calc(12px + env(safe-area-inset-bottom));
+    background:var(--bg);
+  }
+  #inputWrap{
+    max-width:900px; margin:0 auto; display:flex; gap:8px; align-items:flex-end;
+    background:var(--bg2); border:1px solid var(--border); border-radius:14px; padding:8px 8px 8px 14px;
+  }
+  #userInput{
+    flex:1; border:none; background:transparent; resize:none; outline:none;
+    color:var(--text); font-size:15px; max-height:160px; min-height:24px; font-family:inherit;
+    line-height:1.4;
+  }
+  #sendBtn{
+    background:var(--accent); border:none; color:#fff; width:38px; height:38px; border-radius:10px;
+    cursor:pointer; font-size:16px; flex-shrink:0; display:flex; align-items:center; justify-content:center;
+  }
+  #sendBtn:disabled{opacity:.5; cursor:not-allowed;}
+  #stopBtn{
+    background:var(--danger); border:none; color:#fff; width:38px; height:38px; border-radius:10px;
+    cursor:pointer; font-size:14px; flex-shrink:0; display:none; align-items:center; justify-content:center;
+  }
+  #hint{text-align:center; font-size:11px; color:var(--text2); margin-top:6px;}
+
+  /* MODAL */
+  .modal-overlay{
+    display:none; position:fixed; inset:0; background:rgba(0,0,0,.5);
+    align-items:center; justify-content:center; z-index:200; padding:16px;
+  }
+  .modal-overlay.show{display:flex;}
+  .modal{
+    background:var(--bg); border-radius:14px; padding:22px; width:100%; max-width:440px;
+    max-height:88vh; overflow-y:auto; border:1px solid var(--border);
+  }
+  .modal h3{margin-bottom:14px;}
+  .modal label{display:block; font-size:13px; color:var(--text2); margin:14px 0 6px;}
+  .modal input[type=text], .modal input[type=password], .modal textarea, .modal select{
+    width:100%; padding:10px; border-radius:8px; border:1px solid var(--border);
+    background:var(--bg2); color:var(--text); font-size:14px; font-family:inherit;
+  }
+  .modal textarea{resize:vertical; min-height:80px;}
+  .modal .row{display:flex; gap:10px; margin-top:20px;}
+  .modal .row button{
+    flex:1; padding:11px; border-radius:8px; border:none; cursor:pointer; font-size:14px; font-weight:600;
+  }
+  .btn-primary{background:var(--accent); color:#fff;}
+  .btn-primary:hover{background:var(--accent2);}
+  .btn-secondary{background:var(--bg2); color:var(--text); border:1px solid var(--border) !important;}
+  .btn-secondary:hover{background:var(--border);}
+  .toggle-row{display:flex; align-items:center; justify-content:space-between; margin-top:16px;}
+  .switch{position:relative; width:44px; height:24px;}
+  .switch input{opacity:0; width:0; height:0;}
+  .slider{position:absolute; cursor:pointer; inset:0; background:var(--border); border-radius:24px; transition:.2s;}
+  .slider:before{content:"";position:absolute;height:18px;width:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s;}
+  input:checked + .slider{background:var(--accent);}
+  input:checked + .slider:before{transform:translateX(20px);}
+  small.note{display:block; margin-top:6px; color:var(--text2); font-size:12px;}
+
+  #overlayBg{
+    display:none; position:fixed; inset:0; background:rgba(0,0,0,.4); z-index:40;
+  }
+  #overlayBg.show{display:block;}
+
+  @media (max-width:768px){
+    #sidebar{position:fixed; top:0; left:0; bottom:0; transform:translateX(-100%);}
+    #sidebar.open{transform:translateX(0);}
+    #hamburger{display:block;}
+    .bubble{max-width:88%;}
+    #chatTitle{font-size:14px;}
+  }
+</style>
+</head>
+<body>
+
+<div id="overlayBg"></div>
+
+<div id="sidebar">
+  <div class="side-header">
+    <button id="newChatBtn">+ New Article Chat</button>
+  </div>
+  <div id="chatList"></div>
+  <div id="sidebarFooter">
+    <button class="footer-btn" id="themeToggleBtn">🌙 Theme</button>
+    <button class="footer-btn" id="settingsBtn">⚙ Settings</button>
+  </div>
+</div>
+
+<div id="main">
+  <div id="topbar">
+    <button id="hamburger">☰</button>
+    <div id="chatTitle">New Chat</div>
+    <button class="top-btn" id="sysPromptBtn">🧠 System</button>
+    <button class="top-btn" id="exportPdfBtn">⬇ PDF</button>
+  </div>
+
+  <div id="messages"></div>
+  <div id="emptyState" style="display:none;">
+    <h2>✍️ AI Article Writer</h2>
+    <p>Start a new chat and ask me to write, edit, or improve any article.</p>
+  </div>
+
+  <div id="inputArea">
+    <div id="inputWrap">
+      <textarea id="userInput" rows="1" placeholder="Article likhne ke liye topic ya instruction type karein..."></textarea>
+      <button id="sendBtn" title="Send">➤</button>
+      <button id="stopBtn" title="Stop">■</button>
+    </div>
+    <div id="hint">Enter = Send • Shift+Enter = New line</div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settingsModal">
+  <div class="modal">
+    <h3>⚙ Settings</h3>
+    <label>OpenRouter API Key</label>
+    <input type="password" id="apiKeyInput" placeholder="sk-or-v1-xxxxxxxxxxxxx">
+    <small class="note">Get a free key at openrouter.ai. Stored only in your browser (localStorage).</small>
+
+    <label>Model</label>
+    <input type="text" id="modelInput" placeholder="deepseek/deepseek-r1:free">
+    <small class="note">Default: deepseek/deepseek-r1:free — any OpenRouter model id works.</small>
+
+    <div class="toggle-row">
+      <span>Dark Mode</span>
+      <label class="switch">
+        <input type="checkbox" id="darkSwitch">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="row">
+      <button class="btn-secondary" id="closeSettingsBtn">Cancel</button>
+      <button class="btn-primary" id="saveSettingsBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- System Prompt Modal -->
+<div class="modal-overlay" id="sysPromptModal">
+  <div class="modal">
+    <h3>🧠 System Prompt</h3>
+    <label>Applies to this chat (falls back to global if empty)</label>
+    <textarea id="sysPromptChatInput" placeholder="e.g. Tum ek professional article writer ho. Hamesha SEO-friendly, well-structured, headings ke sath likho."></textarea>
+
+    <label>Global Default System Prompt</label>
+    <textarea id="sysPromptGlobalInput" placeholder="Default system prompt for all new chats..."></textarea>
+
+    <div class="row">
+      <button class="btn-secondary" id="closeSysBtn">Cancel</button>
+      <button class="btn-primary" id="saveSysBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rename Modal -->
+<div class="modal-overlay" id="renameModal">
+  <div class="modal">
+    <h3>✏ Rename Chat</h3>
+    <input type="text" id="renameInput" placeholder="Chat title">
+    <div class="row">
+      <button class="btn-secondary" id="closeRenameBtn">Cancel</button>
+      <button class="btn-primary" id="saveRenameBtn">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ---------------- STATE ---------------- */
+var LS_KEYS = {
+  apiKey: 'aw_api_key',
+  model: 'aw_model',
+  chats: 'aw_chats',
+  activeChat: 'aw_active_chat',
+  theme: 'aw_theme',
+  globalSysPrompt: 'aw_global_sys_prompt'
+};
+
+function safeGet(key, fallback){
+  try{
+    var v = localStorage.getItem(key);
+    return v === null ? fallback : v;
+  }catch(e){ return fallback; }
+}
+function safeSet(key, val){
+  try{ localStorage.setItem(key, val); }catch(e){ console.warn('LS set failed', e); }
+}
+function safeGetJSON(key, fallback){
+  try{
+    var v = localStorage.getItem(key);
+    if(!v) return fallback;
+    var parsed = JSON.parse(v);
+    return parsed === null || parsed === undefined ? fallback : parsed;
+  }catch(e){ return fallback; }
+}
+function safeSetJSON(key, val){
+  try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){ console.warn('LS set failed', e); }
+}
+
+var state = {
+  apiKey: safeGet(LS_KEYS.apiKey, ''),
+  model: safeGet(LS_KEYS.model, 'deepseek/deepseek-r1:free'),
+  chats: safeGetJSON(LS_KEYS.chats, {}),   // { id: {id,title,messages:[{role,content}],systemPrompt} }
+  activeChat: safeGet(LS_KEYS.activeChat, ''),
+  theme: safeGet(LS_KEYS.theme, 'light'),
+  globalSysPrompt: safeGet(LS_KEYS.globalSysPrompt, 'You are a professional, advanced-level article writer. Write well-structured, engaging, SEO-friendly articles with clear headings, an introduction, body, and conclusion. Use markdown formatting.'),
+  streaming: false,
+  abortController: null
+};
+
+if(typeof state.chats !== 'object' || state.chats === null || Array.isArray(state.chats)){
+  state.chats = {};
+}
+
+/* ---------------- DOM REFS ---------------- */
+function $(id){ return document.getElementById(id); }
+var sidebar = $('sidebar');
+var overlayBg = $('overlayBg');
+var chatList = $('chatList');
+var messagesEl = $('messages');
+var emptyState = $('emptyState');
+var chatTitleEl = $('chatTitle');
+var userInput = $('userInput');
+var sendBtn = $('sendBtn');
+var stopBtn = $('stopBtn');
+
+/* ---------------- INIT THEME ---------------- */
+function applyTheme(){
+  if(state.theme === 'dark'){
+    document.documentElement.setAttribute('data-theme','dark');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
+applyTheme();
+
+/* ---------------- UTIL ---------------- */
+function uid(){
+  return 'c' + Date.now() + Math.random().toString(36).slice(2,8);
+}
+function escapeHtml(str){
+  if(typeof str !== 'string') return '';
+  return str.replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function renderMarkdown(text){
+  try{
+    if(typeof marked !== 'undefined'){
+      if(marked.setOptions){ marked.setOptions({ breaks:true }); }
+      var fn = (marked.parse || marked);
+      return fn(text || '');
+    }
+  }catch(e){ console.warn('marked render failed', e); }
+  return escapeHtml(text || '').replace(/\n/g,'<br>');
+}
+
+/* ---------------- CHAT PERSISTENCE ---------------- */
+function persistChats(){ safeSetJSON(LS_KEYS.chats, state.chats); }
+function persistActive(){ safeSet(LS_KEYS.activeChat, state.activeChat || ''); }
+
+function createChat(){
+  var id = uid();
+  state.chats[id] = { id:id, title:'New Chat', messages:[], systemPrompt:'' };
+  state.activeChat = id;
+  persistChats();
+  persistActive();
+  renderChatList();
+  renderMessages();
+  return id;
+}
+
+function getActiveChat(){
+  if(state.activeChat && state.chats[state.activeChat]) return state.chats[state.activeChat];
+  var ids = Object.keys(state.chats);
+  if(ids.length > 0){
+    state.activeChat = ids[ids.length-1];
+    persistActive();
+    return state.chats[state.activeChat];
+  }
+  return null;
+}
+
+function deleteChat(id){
+  if(!state.chats[id]) return;
+  delete state.chats[id];
+  persistChats();
+  if(state.activeChat === id){
+    var ids = Object.keys(state.chats);
+    state.activeChat = ids.length ? ids[ids.length-1] : '';
+    persistActive();
+  }
+  renderChatList();
+  renderMessages();
+}
+
+function renameChat(id, newTitle){
+  if(!state.chats[id]) return;
+  newTitle = (newTitle||'').trim();
+  if(!newTitle) return;
+  state.chats[id].title = newTitle.slice(0,60);
+  persistChats();
+  renderChatList();
+  updateChatTitleBar();
+}
+
+/* ---------------- RENDER SIDEBAR ---------------- */
+function renderChatList(){
+  chatList.innerHTML = '';
+  var ids = Object.keys(state.chats).sort(function(a,b){
+    return (state.chats[b]._ts||0) - (state.chats[a]._ts||0);
+  });
+  if(ids.length === 0){
+    var empty = document.createElement('div');
+    empty.style.cssText = 'padding:14px;color:var(--text2);font-size:13px;';
+    empty.textContent = 'No chats yet. Click "New Article Chat".';
+    chatList.appendChild(empty);
+    return;
+  }
+  ids.forEach(function(id){
+    var chat = state.chats[id];
+    if(!chat) return;
+    var item = document.createElement('div');
+    item.className = 'chat-item' + (id === state.activeChat ? ' active' : '');
+
+    var titleSpan = document.createElement('span');
+    titleSpan.className = 'title';
+    titleSpan.textContent = chat.title || 'Untitled';
+    item.appendChild(titleSpan);
+
+    var renameBtn = document.createElement('button');
+    renameBtn.className = 'icon-btn';
+    renameBtn.textContent = '✏';
+    renameBtn.title = 'Rename';
+    renameBtn.addEventListener('click', function(e){
+      e.stopPropagation();
+      openRenameModal(id);
+    });
+    item.appendChild(renameBtn);
+
+    var delBtn = document.createElement('button');
+    delBtn.className = 'icon-btn';
+    delBtn.textContent = '🗑';
+    delBtn.title = 'Delete';
+    delBtn.addEventListener('click', function(e){
+      e.stopPropagation();
+      if(confirm('Delete this chat?')){ deleteChat(id); }
+    });
+    item.appendChild(delBtn);
+
+    item.addEventListener('click', function(){
+      state.activeChat = id;
+      persistActive();
+      renderChatList();
+      renderMessages();
+      closeSidebarMobile();
+    });
+
+    chatList.appendChild(item);
+  });
+}
+
+function updateChatTitleBar(){
+  var chat = getActiveChat();
+  chatTitleEl.textContent = chat ? (chat.title || 'New Chat') : 'New Chat';
+}
+
+/* ---------------- RENDER MESSAGES ---------------- */
+function renderMessages(){
+  var chat = getActiveChat();
+  messagesEl.innerHTML = '';
+  updateChatTitleBar();
+
+  if(!chat || !chat.messages || chat.messages.length === 0){
+    emptyState.style.display = 'flex';
+    messagesEl.style.display = 'none';
+    return;
+  }
+  emptyState.style.display = 'none';
+  messagesEl.style.display = 'flex';
+
+  chat.messages.forEach(function(msg, idx){
+    appendMessageDOM(msg.role, msg.content, idx);
+  });
+  scrollToBottom();
+}
+
+function scrollToBottom(){
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function appendMessageDOM(role, content, idx){
+  var row = document.createElement('div');
+  row.className = 'msg-row ' + (role === 'user' ? 'user' : 'ai');
+  row.setAttribute('data-idx', idx);
+
+  var wrap = document.createElement('div');
+  wrap.style.maxWidth = '80%';
+
+  var bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.innerHTML = renderMarkdown(content);
+  wrap.appendChild(bubble);
+
+  if(role === 'assistant'){
+    var actions = document.createElement('div');
+    actions.className = 'msg-actions';
+
+    var copyBtn = document.createElement('button');
+    copyBtn.textContent = '📋 Copy';
+    copyBtn.addEventListener('click', function(){
+      try{
+        navigator.clipboard.writeText(content);
+        copyBtn.textContent = '✓ Copied';
+        setTimeout(function(){ copyBtn.textContent = '📋 Copy'; }, 1500);
+      }catch(e){}
+    });
+    actions.appendChild(copyBtn);
+
+    var pdfBtn = document.createElement('button');
+    pdfBtn.textContent = '⬇ PDF';
+    pdfBtn.addEventListener('click', function(){
+      exportTextToPdf(content);
+    });
+    actions.appendChild(pdfBtn);
+
+    wrap.appendChild(actions);
+  }
+
+  row.appendChild(wrap);
+  messagesEl.appendChild(row);
+  return bubble;
+}
+
+/* ---------------- SIDEBAR TOGGLE (MOBILE) ---------------- */
+function openSidebarMobile(){
+  sidebar.classList.add('open');
+  overlayBg.classList.add('show');
+}
+function closeSidebarMobile(){
+  sidebar.classList.remove('open');
+  overlayBg.classList.remove('show');
+}
+$('hamburger').addEventListener('click', function(){
+  if(sidebar.classList.contains('open')) closeSidebarMobile();
+  else openSidebarMobile();
+});
+overlayBg.addEventListener('click', closeSidebarMobile);
+
+/* ---------------- NEW CHAT ---------------- */
+$('newChatBtn').addEventListener('click', function(){
+  createChat();
+  closeSidebarMobile();
+  userInput.focus();
+});
+
+/* ---------------- THEME TOGGLE ---------------- */
+$('themeToggleBtn').addEventListener('click', function(){
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  safeSet(LS_KEYS.theme, state.theme);
+  applyTheme();
+});
+
+/* ---------------- SETTINGS MODAL ---------------- */
+var settingsModal = $('settingsModal');
+$('settingsBtn').addEventListener('click', function(){
+  $('apiKeyInput').value = state.apiKey || '';
+  $('modelInput').value = state.model || 'deepseek/deepseek-r1:free';
+  $('darkSwitch').checked = state.theme === 'dark';
+  settingsModal.classList.add('show');
+});
+$('closeSettingsBtn').addEventListener('click', function(){
+  settingsModal.classList.remove('show');
+});
+$('saveSettingsBtn').addEventListener('click', function(){
+  state.apiKey = ($('apiKeyInput').value || '').trim();
+  state.model = ($('modelInput').value || '').trim() || 'deepseek/deepseek-r1:free';
+  state.theme = $('darkSwitch').checked ? 'dark' : 'light';
+  safeSet(LS_KEYS.apiKey, state.apiKey);
+  safeSet(LS_KEYS.model, state.model);
+  safeSet(LS_KEYS.theme, state.theme);
+  applyTheme();
+  settingsModal.classList.remove('show');
+});
+
+/* ---------------- SYSTEM PROMPT MODAL ---------------- */
+var sysPromptModal = $('sysPromptModal');
+$('sysPromptBtn').addEventListener('click', function(){
+  var chat = getActiveChat();
+  $('sysPromptChatInput').value = chat ? (chat.systemPrompt || '') : '';
+  $('sysPromptGlobalInput').value = state.globalSysPrompt || '';
+  sysPromptModal.classList.add('show');
+});
+$('closeSysBtn').addEventListener('click', function(){
+  sysPromptModal.classList.remove('show');
+});
+$('saveSysBtn').addEventListener('click', function(){
+  var chat = getActiveChat();
+  if(!chat){ chat = state.chats[createChat()]; }
+  chat.systemPrompt = ($('sysPromptChatInput').value || '').trim();
+  state.globalSysPrompt = ($('sysPromptGlobalInput').value || '').trim() || state.globalSysPrompt;
+  safeSet(LS_KEYS.globalSysPrompt, state.globalSysPrompt);
+  persistChats();
+  sysPromptModal.classList.remove('show');
+});
+
+/* ---------------- RENAME MODAL ---------------- */
+var renameModal = $('renameModal');
+var renameTargetId = null;
+function openRenameModal(id){
+  renameTargetId = id;
+  $('renameInput').value = state.chats[id] ? state.chats[id].title : '';
+  renameModal.classList.add('show');
+}
+$('closeRenameBtn').addEventListener('click', function(){
+  renameModal.classList.remove('show');
+});
+$('saveRenameBtn').addEventListener('click', function(){
+  if(renameTargetId){ renameChat(renameTargetId, $('renameInput').value); }
+  renameModal.classList.remove('show');
+});
+
+/* ---------------- TEXTAREA AUTOSIZE ---------------- */
+userInput.addEventListener('input', function(){
+  userInput.style.height = 'auto';
+  userInput.style.height = Math.min(userInput.scrollHeight, 160) + 'px';
+});
+userInput.addEventListener('keydown', function(e){
+  if(e.key === 'Enter' && !e.shiftKey){
+    e.preventDefault();
+    handleSend();
+  }
+});
+sendBtn.addEventListener('click', handleSend);
+stopBtn.addEventListener('click', function(){
+  if(state.abortController){
+    try{ state.abortController.abort(); }catch(e){}
+  }
+});
+
+/* ---------------- SEND / STREAM ---------------- */
+function setStreamingUI(on){
+  state.streaming = on;
+  sendBtn.style.display = on ? 'none' : 'flex';
+  stopBtn.style.display = on ? 'flex' : 'none';
+  userInput.disabled = on;
+}
+
+function handleSend(){
+  if(state.streaming) return;
+  var text = (userInput.value || '').trim();
+  if(!text) return;
+
+  if(!state.apiKey){
+    alert('Pehle Settings me apna OpenRouter API key add karein.');
+    settingsModal.classList.add('show');
+    return;
+  }
+
+  var chat = getActiveChat();
+  if(!chat){
+    var newId = createChat();
+    chat = state.chats[newId];
+  }
+
+  chat.messages.push({ role:'user', content:text });
+  chat._ts = Date.now();
+  if(chat.title === 'New Chat' || !chat.title){
+    chat.title = text.slice(0,40) + (text.length > 40 ? '…' : '');
+  }
+  persistChats();
+  renderChatList();
+  renderMessages();
+
+  userInput.value = '';
+  userInput.style.height = 'auto';
+
+  streamAssistantReply(chat);
+}
+
+function buildMessagesPayload(chat){
+  var sys = (chat.systemPrompt && chat.systemPrompt.trim()) ? chat.systemPrompt.trim() : state.globalSysPrompt;
+  var arr = [];
+  if(sys){ arr.push({ role:'system', content: sys }); }
+  chat.messages.forEach(function(m){
+    arr.push({ role: m.role, content: m.content });
+  });
+  return arr;
+}
+
+function streamAssistantReply(chat){
+  setStreamingUI(true);
+
+  // placeholder AI message
+  var aiMsgIndex = chat.messages.length;
+  chat.messages.push({ role:'assistant', content:'' });
+  var bubbleEl = appendMessageDOM('assistant', '', aiMsgIndex);
+  scrollToBottom();
+
+  var controller = new AbortController();
+  state.abortController = controller;
+
+  var payload = {
+    model: state.model || 'deepseek/deepseek-r1:free',
+    messages: buildMessagesPayload({
+      systemPrompt: chat.systemPrompt,
+      messages: chat.messages.slice(0, aiMsgIndex)
+    }),
+    stream: true
+  };
+
+  fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method:'POST',
+    headers:{
+      'Content-Type':'application/json',
+      'Authorization':'Bearer ' + state.apiKey,
+      'HTTP-Referer': (typeof window !== 'undefined' ? window.location.href : ''),
+      'X-Title':'AI Article Writer'
+    },
+    body: JSON.stringify(payload),
+    signal: controller.signal
+  }).then(function(response){
+    if(!response.ok){
+      return response.text().then(function(t){
+        throw new Error('API Error ' + response.status + ': ' + t);
+      });
+    }
+    if(!response.body || !response.body.getReader){
+      // fallback non-streaming
+      return response.json().then(function(data){
+        var content = '';
+        try{
+          content = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+        }catch(e){}
+        typeOutFullText(chat, aiMsgIndex, bubbleEl, content);
+      });
+    }
+
+    var reader = response.body.getReader();
+    var decoder = new TextDecoder('utf-8');
+    var buffer = '';
+    var fullText = '';
+
+    function pump(){
+      return reader.read().then(function(result){
+        if(result.done){
+          finalizeAssistantMessage(chat, aiMsgIndex, fullText);
+          return;
+        }
+        buffer += decoder.decode(result.value, { stream:true });
+        var lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for(var i=0;i<lines.length;i++){
+          var line = lines[i].trim();
+          if(!line || line.indexOf('data:') !== 0) continue;
+          var dataStr = line.slice(5).trim();
+          if(dataStr === '[DONE]') continue;
+          try{
+            var json = JSON.parse(dataStr);
+            var delta = '';
+            if(json.choices && json.choices[0]){
+              var c0 = json.choices[0];
+              if(c0.delta && typeof c0.delta.content === 'string'){
+                delta = c0.delta.content;
+              } else if(c0.message && typeof c0.message.content === 'string'){
+                delta = c0.message.content;
+              }
+            }
+            if(delta){
+              fullText += delta;
+              if(bubbleEl){ bubbleEl.innerHTML = renderMarkdown(fullText); }
+              scrollToBottom();
+            }
+          }catch(e){
+            // ignore malformed SSE chunk
+          }
+        }
+        return pump();
+      });
+    }
+    return pump();
+  }).catch(function(err){
+    var msg = (err && err.name === 'AbortError') ? '\n\n*[Stopped by user]*' : ('\n\n⚠ Error: ' + escapeHtml(err.message || String(err)));
+    var current = chat.messages[aiMsgIndex] ? chat.messages[aiMsgIndex].content : '';
+    var finalText = (current || '') + msg;
+    finalizeAssistantMessage(chat, aiMsgIndex, finalText);
+  });
+}
+
+function typeOutFullText(chat, idx, bubbleEl, fullText){
+  var i = 0;
+  var speed = fullText.length > 800 ? 1 : 12;
+  function step(){
+    i += Math.max(1, Math.floor(fullText.length/400));
+    var slice = fullText.slice(0, i);
+    if(bubbleEl){ bubbleEl.innerHTML = renderMarkdown(slice); }
+    scrollToBottom();
+    if(i < fullText.length){
+      setTimeout(step, speed);
+    } else {
+      finalizeAssistantMessage(chat, idx, fullText);
+    }
+  }
+  step();
+}
+
+function finalizeAssistantMessage(chat, idx, fullText){
+  if(chat.messages[idx]){
+    chat.messages[idx].content = fullText || '';
+  }
+  chat._ts = Date.now();
+  persistChats();
+  setStreamingUI(false);
+  state.abortController = null;
+  renderMessages();
+}
+
+/* ---------------- PDF EXPORT (SHARE-SHEET BASED, WEBVIEW-SAFE) ---------------- */
+/*
+  The hopweb-style wrapper app intercepts ANY file download (blob/data-URI/
+  anchor download) through a broken native bridge (downloadFileFromBase64)
+  that crashes. window.print() is also a no-op in this wrapper (not
+  implemented by the host). To reliably save/share a PDF from inside such
+  wrapper apps, we use the Web Share API (navigator.share with a File),
+  which routes through Android's native Share Sheet — a completely
+  different code path that does not touch the broken download bridge.
+  If Web Share isn't available, we fall back to opening a printable page
+  in a new tab/window (works if a real browser is available), and finally
+  to a copy-to-clipboard + instructions fallback.
+*/
+function buildPdfBlob(text){
+  if(typeof window.jspdf === 'undefined'){
+    throw new Error('PDF library not loaded (check internet connection).');
+  }
+  var jsPDF = window.jspdf.jsPDF;
+  var doc = new jsPDF({ unit:'pt', format:'a4' });
+  var margin = 48;
+  var pageWidth = doc.internal.pageSize.getWidth();
+  var pageHeight = doc.internal.pageSize.getHeight();
+  var maxWidth = pageWidth - margin*2;
+  var y = margin;
+
+  doc.setFont('helvetica','normal');
+  doc.setFontSize(11);
+
+  var plain = (text || '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/\*(.*?)\*/g, '$1')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^[-*]\s+/gm, '• ');
+
+  var paragraphs = plain.split('\n');
+  paragraphs.forEach(function(para){
+    if(para.trim() === ''){
+      y += 12;
+      return;
+    }
+    var lines = doc.splitTextToSize(para, maxWidth);
+    lines.forEach(function(line){
+      if(y > pageHeight - margin){
+        doc.addPage();
+        y = margin;
+      }
+      doc.text(line, margin, y);
+      y += 16;
+    });
+    y += 6;
+  });
+
+  return doc.output('blob');
+}
+
+function exportTextToPdf(text){
+  if(!text || !text.trim()){
+    alert('Koi content nahi mila PDF banane ke liye.');
+    return;
+  }
+
+  var blob;
+  try{
+    blob = buildPdfBlob(text);
+  }catch(e){
+    console.error(e);
+    alert('PDF generate nahi ho saka: ' + (e.message || e));
+    return;
+  }
+
+  // Primary method: direct navigation to a blob: URL (no anchor[download] attribute,
+  // no base64 data URI). This is a different code path than the broken
+  // downloadFileFromBase64 bridge — many WebViews will hand blob: navigation
+  // to their native PDF viewer / download manager directly.
+  try{
+    var blobUrl = URL.createObjectURL(blob);
+    window.location.href = blobUrl;
+    setTimeout(function(){
+      try{ URL.revokeObjectURL(blobUrl); }catch(e){}
+    }, 15000);
+    return;
+  }catch(e1){
+    console.warn('Direct blob navigation failed, trying new-window fallback', e1);
+  }
+
+  // Fallback: open blob in a new window/tab
+  try{
+    var blob2 = blob;
+    var blobUrl2 = URL.createObjectURL(blob2);
+    var win = window.open(blobUrl2, '_blank');
+    if(win){ return; }
+  }catch(e2){
+    console.warn('New window blob open failed', e2);
+  }
+
+  // Last resort: copy text + tell the user
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text);
+    }
+  }catch(e3){}
+  alert('Is app ke andar PDF download abhi possible nahi ho raha (wrapper app ki WebView limitation). Article text clipboard me copy kar diya gaya hai.');
+}
+
+$('exportPdfBtn').addEventListener('click', function(){
+  var chat = getActiveChat();
+  if(!chat || !chat.messages || chat.messages.length === 0){
+    alert('Pehle koi article generate karein.');
+    return;
+  }
+  var lastAssistant = null;
+  for(var i = chat.messages.length - 1; i >= 0; i--){
+    if(chat.messages[i].role === 'assistant'){ lastAssistant = chat.messages[i].content; break; }
+  }
+  if(!lastAssistant){
+    alert('Is chat me koi AI response nahi mila.');
+    return;
+  }
+  exportTextToPdf(lastAssistant);
+});
+
+/* ---------------- INIT ---------------- */
+function init(){
+  if(Object.keys(state.chats).length === 0){
+    createChat();
+  } else {
+    if(!state.activeChat || !state.chats[state.activeChat]){
+      var ids = Object.keys(state.chats);
+      state.activeChat = ids[ids.length-1];
+      persistActive();
+    }
+    renderChatList();
+    renderMessages();
+  }
+  setStreamingUI(false);
+}
+
+document.addEventListener('DOMContentLoaded', init);
+if(document.readyState === 'complete' || document.readyState === 'interactive'){
+  init();
+}
+
+})();
+</script>
+</body>
+</html>
